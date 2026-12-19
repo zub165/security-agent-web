@@ -1,0 +1,43 @@
+# Copy to config.toml to customise the Python reference agent.
+interval_seconds = 10
+confirmations = 2
+log_file = "logs/security_events.jsonl"
+state_file = "logs/security_state.json"
+log_level = "INFO"
+
+[wifi]
+enabled = true
+interface = ""            # empty = auto-detect
+require_internet = true
+internet_host = "1.1.1.1"
+internet_port = 53
+
+[camera]
+enabled = true
+refresh_seconds = 60
+network_cameras = []      # e.g. ["192.168.1.50:554", "front-door.local"]
+
+[alerts]
+desktop_notifications = true
+sound = true
+webhook_url = ""
+webhook_kind = "generic"  # generic | slack | discord
+notify_on = ["offline", "degraded", "recovered"]
+cooldown_seconds = 120
+
+[mqtt]
+enabled = false
+host = "localhost"
+port = 1883
+username = ""
+password = ""
+tls = false
+discovery_prefix = "homeassistant"
+node_id = "security_agent"
+discovery = true
+retain = true
+
+[web]
+enabled = true
+host = "127.0.0.1"
+port = 8787
