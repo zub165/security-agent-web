@@ -35,7 +35,12 @@ abstract class MqttTransport {
   /// Fired when the connection drops and will not be retried.
   void Function(String? error)? onDisconnected;
 
+  /// Fired for every subscribed MQTT payload.
+  void Function(String topic, String payload)? onMessage;
+
   Future<void> connect(MqttOptions options);
+
+  void subscribe(String topic);
 
   void publish(String topic, String payload, {bool retain = false});
 

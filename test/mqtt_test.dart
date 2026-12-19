@@ -21,6 +21,9 @@ class FakeMqttTransport implements MqttTransport {
   @override
   void Function(String? error)? onDisconnected;
 
+  @override
+  void Function(String topic, String payload)? onMessage;
+
   bool connected = false;
   bool failConnect = false;
   int connects = 0;
@@ -43,6 +46,9 @@ class FakeMqttTransport implements MqttTransport {
     connected = true;
     onConnected?.call();
   }
+
+  @override
+  void subscribe(String topic) {}
 
   @override
   void publish(String topic, String payload, {bool retain = false}) {
@@ -121,11 +127,9 @@ void main() {
     });
 
     test('attributes carry status, detail and timestamp', () {
-      final attrs = plan.attributesPayload(_result(
-        'wifi',
-        CheckState.offline,
-        detail: 'Not connected · en1',
-      ));
+      final attrs = plan.attributesPayload(
+        _result('wifi', CheckState.offline, detail: 'Not connected · en1'),
+      );
       expect(attrs['status'], 'offline');
       expect(attrs['detail'], 'Not connected · en1');
       expect(attrs['checked_at'], '2026-12-18T12:00:00.000Z');
@@ -173,13 +177,13 @@ void main() {
       expect(transport.options!.willPayload, 'offline');
       expect(transport.options!.clientId, startsWith('agent1-flutter-'));
 
-      final byTopic = {
-        for (final p in transport.published) p.topic: p,
-      };
+      final byTopic = {for (final p in transport.published) p.topic: p};
       expect(byTopic['agent1/availability']!.payload, 'online');
       expect(byTopic['agent1/availability']!.retain, isTrue);
       for (final id in _labels.keys) {
-        final config = _decode(byTopic['homeassistant/binary_sensor/agent1_$id/config']!.payload);
+        final config = _decode(
+          byTopic['homeassistant/binary_sensor/agent1_$id/config']!.payload,
+        );
         expect(config['name'], _labels[id]);
         expect(config['state_topic'], 'agent1/$id/state');
       }
@@ -211,7 +215,11 @@ void main() {
 
       transport.published.clear();
       bridge.publishSnapshot({
-        'wifi': _result('wifi', CheckState.offline, detail: 'Not connected · en1'),
+        'wifi': _result(
+          'wifi',
+          CheckState.offline,
+          detail: 'Not connected · en1',
+        ),
         'camera': _result('camera', CheckState.degraded, detail: 'no internet'),
       });
       final next = {for (final p in transport.published) p.topic: p};
@@ -223,22 +231,24 @@ void main() {
       );
     });
 
-    test('a snapshot taken before connecting is published after connect',
-        () async {
-      final transport = FakeMqttTransport();
-      final bridge = MqttBridge(
-        labels: _labels,
-        transportFactory: () => transport,
-      );
-      addTearDown(bridge.dispose);
+    test(
+      'a snapshot taken before connecting is published after connect',
+      () async {
+        final transport = FakeMqttTransport();
+        final bridge = MqttBridge(
+          labels: _labels,
+          transportFactory: () => transport,
+        );
+        addTearDown(bridge.dispose);
 
-      bridge.publishSnapshot({'wifi': _result('wifi', CheckState.online)});
-      expect(transport.published, isEmpty);
+        bridge.publishSnapshot({'wifi': _result('wifi', CheckState.online)});
+        expect(transport.published, isEmpty);
 
-      await bridge.configure(_mqttSettings);
-      final byTopic = {for (final p in transport.published) p.topic: p};
-      expect(byTopic['agent1/wifi/state']!.payload, 'online');
-    });
+        await bridge.configure(_mqttSettings);
+        final byTopic = {for (final p in transport.published) p.topic: p};
+        expect(byTopic['agent1/wifi/state']!.payload, 'online');
+      },
+    );
 
     test('reports a refused connection and recovers on reconfigure', () async {
       final transports = <FakeMqttTransport>[];
@@ -289,8 +299,7 @@ void main() {
       expect(transport.published, isEmpty);
     });
 
-    test('a dropped connection is reported and reconnect republishes',
-        () async {
+    test('a dropped connection is reported and reconnect republishes', () async {
       final transport = FakeMqttTransport();
       final bridge = MqttBridge(
         labels: _labels,
@@ -316,7 +325,10 @@ void main() {
       expect(bridge.status, MqttStatus.connected);
       final topics = transport.published.map((p) => p.topic).toSet();
       expect(topics, contains('agent1/availability'));
-      expect(topics, contains('homeassistant/binary_sensor/agent1_wifi/config'));
+      expect(
+        topics,
+        contains('homeassistant/binary_sensor/agent1_wifi/config'),
+      );
       expect(topics, contains('agent1/wifi/state'));
       expect(notifications, greaterThanOrEqualTo(2));
     });
@@ -343,12 +355,14 @@ void main() {
       );
       addTearDown(bridge.dispose);
 
-      await bridge.configure(_mqttSettings.copyWith(
-        mqttUsername: 'user',
-        mqttPassword: 'secret',
-        mqttTls: true,
-        mqttPort: 8883,
-      ));
+      await bridge.configure(
+        _mqttSettings.copyWith(
+          mqttUsername: 'user',
+          mqttPassword: 'secret',
+          mqttTls: true,
+          mqttPort: 8883,
+        ),
+      );
       expect(transport.options!.username, 'user');
       expect(transport.options!.password, 'secret');
       expect(transport.options!.tls, isTrue);
@@ -377,43 +391,45 @@ void main() {
   });
 
   group('MonitorController + MQTT', () {
-    test('initialize connects using stored settings and polls publish state',
-        () async {
-      final wifi = FakeCheck('wifi', 'Wi-Fi');
-      final camera = FakeCheck('camera', 'Camera');
-      final transport = FakeMqttTransport();
-      final controller = MonitorController(
-        checks: [wifi, camera],
-        store: MemorySettingsStore(_mqttSettings),
-        alerts: AlertDispatcher(_mqttSettings),
-        mqttTransportFactory: () => transport,
-      );
-      addTearDown(controller.dispose);
+    test(
+      'initialize connects using stored settings and polls publish state',
+      () async {
+        final wifi = FakeCheck('wifi', 'Wi-Fi');
+        final camera = FakeCheck('camera', 'Camera');
+        final transport = FakeMqttTransport();
+        final controller = MonitorController(
+          checks: [wifi, camera],
+          store: MemorySettingsStore(_mqttSettings),
+          alerts: AlertDispatcher(_mqttSettings),
+          mqttTransportFactory: () => transport,
+        );
+        addTearDown(controller.dispose);
 
-      await controller.initialize();
-      await Future<void>.delayed(Duration.zero);
-      expect(controller.mqttStatus, MqttStatus.connected);
-      expect(transport.options!.host, 'broker.local');
+        await controller.initialize();
+        await Future<void>.delayed(Duration.zero);
+        expect(controller.mqttStatus, MqttStatus.connected);
+        expect(transport.options!.host, 'broker.local');
 
-      transport.published.clear();
-      await controller.refresh();
+        transport.published.clear();
+        await controller.refresh();
 
-      final byTopic = {for (final p in transport.published) p.topic: p};
-      expect(byTopic['agent1/wifi/state']!.payload, 'online');
-      expect(byTopic['agent1/camera/state']!.payload, 'online');
+        final byTopic = {for (final p in transport.published) p.topic: p};
+        expect(byTopic['agent1/wifi/state']!.payload, 'online');
+        expect(byTopic['agent1/camera/state']!.payload, 'online');
 
-      // A confirmed outage reaches the broker as "offline".
-      wifi.state = CheckState.offline;
-      wifi.detail = 'Not connected · en1';
-      transport.published.clear();
-      await controller.refresh();
-      final outage = {for (final p in transport.published) p.topic: p};
-      expect(outage['agent1/wifi/state']!.payload, 'offline');
-      expect(
-        _decode(outage['agent1/wifi/attributes']!.payload)['detail'],
-        'Not connected · en1',
-      );
-    });
+        // A confirmed outage reaches the broker as "offline".
+        wifi.state = CheckState.offline;
+        wifi.detail = 'Not connected · en1';
+        transport.published.clear();
+        await controller.refresh();
+        final outage = {for (final p in transport.published) p.topic: p};
+        expect(outage['agent1/wifi/state']!.payload, 'offline');
+        expect(
+          _decode(outage['agent1/wifi/attributes']!.payload)['detail'],
+          'Not connected · en1',
+        );
+      },
+    );
 
     test('saving settings toggles the bridge without blocking', () async {
       final wifi = FakeCheck('wifi', 'Wi-Fi');
@@ -432,10 +448,9 @@ void main() {
       expect(transport.connects, 0);
       expect(controller.mqttStatus, MqttStatus.disabled);
 
-      await controller.applySettings(base.copyWith(
-        mqttEnabled: true,
-        mqttNodeId: 'agent9',
-      ));
+      await controller.applySettings(
+        base.copyWith(mqttEnabled: true, mqttNodeId: 'agent9'),
+      );
       await Future<void>.delayed(Duration.zero);
       expect(controller.mqttStatus, MqttStatus.connected);
       expect(transport.options!.clientId, startsWith('agent9-'));

@@ -6,6 +6,7 @@ import 'alerts.dart';
 import 'checks/check.dart';
 import 'mqtt/mqtt_bridge.dart';
 import 'mqtt/mqtt_transport.dart';
+import 'presence/presence.dart';
 import 'settings.dart';
 
 typedef AlertCallback = void Function(SecurityEvent event);
@@ -18,17 +19,19 @@ class MonitorController extends ChangeNotifier {
     SettingsStore? store,
     AlertDispatcher? alerts,
     MqttTransport Function()? mqttTransportFactory,
-  })  : checks = List.unmodifiable(checks),
-        _settings = settings,
-        _store = store ?? PrefsSettingsStore(),
-        _alerts = alerts ?? AlertDispatcher(settings),
-        _mqtt = MqttBridge(
-          labels: {for (final check in checks) check.id: check.label},
-          transportFactory: mqttTransportFactory,
-        ) {
+  }) : checks = List.unmodifiable(checks),
+       _settings = settings,
+       _store = store ?? PrefsSettingsStore(),
+       _alerts = alerts ?? AlertDispatcher(settings),
+       _mqtt = MqttBridge(
+         labels: {for (final check in checks) check.id: check.label},
+         transportFactory: mqttTransportFactory,
+       ) {
     _alerts.settings = settings;
+    _presence = PresenceController(confirmations: settings.confirmations);
     _mqtt
       ..onChanged = _notify
+      ..onPresence = _presence.accept
       ..log = (message) => debugPrint('security_agent: $message');
     _restartTimer();
   }
@@ -37,6 +40,7 @@ class MonitorController extends ChangeNotifier {
   final SettingsStore _store;
   final AlertDispatcher _alerts;
   final MqttBridge _mqtt;
+  late final PresenceController _presence;
 
   MonitorSettings _settings;
   MonitorSettings get settings => _settings;
@@ -69,12 +73,12 @@ class MonitorController extends ChangeNotifier {
 
   MqttStatus get mqttStatus => _mqtt.status;
   String? get mqttError => _mqtt.error;
+  PresenceController get presence => _presence;
 
   CheckResult? resultFor(String id) => _results[id];
   DateTime? changedAtFor(String id) => _changedAt[id];
 
-  bool get needsPermission =>
-      checks.any((check) => check.needsPermission);
+  bool get needsPermission => checks.any((check) => check.needsPermission);
 
   int get onlineCount =>
       checks.where((c) => _results[c.id]?.state == CheckState.online).length;
@@ -121,7 +125,10 @@ class MonitorController extends ChangeNotifier {
     final confirmationsChanged = next.confirmations != _settings.confirmations;
     _settings = next;
     _alerts.settings = next;
-    if (confirmationsChanged) _pending.clear();
+    if (confirmationsChanged) {
+      _pending.clear();
+      _presence.calibrate(next.confirmations);
+    }
     if (intervalChanged && !_paused) _restartTimer();
     if (persist) await _store.save(next);
     // Connects, reconnects or disconnects as needed; not awaited so saving
@@ -184,8 +191,7 @@ class MonitorController extends ChangeNotifier {
   Future<CheckResult> _runCheck(SecurityCheck check) async {
     final started = DateTime.now();
     try {
-      final result =
-          await check.run().timeout(const Duration(seconds: 40));
+      final result = await check.run().timeout(const Duration(seconds: 40));
       return result;
     } catch (error) {
       return CheckResult(
@@ -263,7 +269,8 @@ class MonitorController extends ChangeNotifier {
       message = '${event.checkLabel} is back online. ${event.detail}';
     } else if (event.to == CheckState.degraded) {
       title = '${event.checkLabel} degraded';
-      message = '${event.checkLabel} is connected but degraded. ${event.detail}';
+      message =
+          '${event.checkLabel} is connected but degraded. ${event.detail}';
     } else {
       title = '${event.checkLabel} offline';
       message = '${event.checkLabel} went offline. ${event.detail}';

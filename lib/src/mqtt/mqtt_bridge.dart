@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import '../checks/check.dart';
+import '../presence/presence.dart';
 import '../settings.dart';
 import 'mqtt_client_transport.dart';
 import 'mqtt_messages.dart';
@@ -15,11 +16,11 @@ enum MqttStatus {
   error;
 
   String get label => switch (this) {
-        MqttStatus.disabled => 'Off',
-        MqttStatus.connecting => 'Connecting…',
-        MqttStatus.connected => 'Connected',
-        MqttStatus.error => 'Error',
-      };
+    MqttStatus.disabled => 'Off',
+    MqttStatus.connecting => 'Connecting…',
+    MqttStatus.connected => 'Connected',
+    MqttStatus.error => 'Error',
+  };
 }
 
 /// Keeps a publisher connection to an MQTT broker and mirrors check state to
@@ -33,8 +34,8 @@ class MqttBridge {
     MqttTransport Function()? transportFactory,
     this.onChanged,
     this.log,
-  })  : _labels = Map.unmodifiable(labels),
-        _newTransport = transportFactory ?? ClientMqttTransport.new;
+  }) : _labels = Map.unmodifiable(labels),
+       _newTransport = transportFactory ?? ClientMqttTransport.new;
 
   final Map<String, String> _labels;
   final MqttTransport Function() _newTransport;
@@ -42,6 +43,9 @@ class MqttBridge {
   /// Called whenever [status] or [error] changes.
   void Function()? onChanged;
   void Function(String message)? log;
+
+  /// Receives successfully parsed ESP32/sensor presence messages.
+  void Function(PresenceReading reading)? onPresence;
 
   MonitorSettings? _applied;
   MqttTransport? _transport;
@@ -58,16 +62,16 @@ class MqttBridge {
   bool get connected => _status == MqttStatus.connected;
 
   static String _signature(MonitorSettings s) => [
-        s.mqttEnabled,
-        s.mqttHost.trim(),
-        s.mqttPort,
-        s.mqttUsername,
-        s.mqttPassword,
-        s.mqttTls,
-        s.mqttDiscoveryPrefix.trim(),
-        s.mqttNodeId.trim(),
-        s.mqttDiscovery,
-      ].join('|');
+    s.mqttEnabled,
+    s.mqttHost.trim(),
+    s.mqttPort,
+    s.mqttUsername,
+    s.mqttPassword,
+    s.mqttTls,
+    s.mqttDiscoveryPrefix.trim(),
+    s.mqttNodeId.trim(),
+    s.mqttDiscovery,
+  ].join('|');
 
   /// Applies settings, reconnecting only when a connection setting changed.
   Future<void> configure(MonitorSettings settings) {
@@ -136,6 +140,13 @@ class MqttBridge {
 
     final plan = _plan!;
     transport
+      ..onMessage = (topic, payload) {
+        if (!topic.startsWith('security-agent/presence/')) return;
+        final zoneId = topic.substring('security-agent/presence/'.length);
+        if (zoneId.isEmpty) return;
+        final reading = PresenceReading.fromJson(zoneId, payload);
+        if (reading != null) onPresence?.call(reading);
+      }
       ..onConnected = () {
         if (_disposed ||
             generation != _generation ||
@@ -201,6 +212,7 @@ class MqttBridge {
   ) {
     _setStatus(MqttStatus.connected, null);
     log?.call('MQTT connected to ${settings.mqttHost}:${settings.mqttPort}');
+    transport.subscribe('security-agent/presence/+');
     transport.publish(plan.availabilityTopic, 'online', retain: true);
     if (settings.mqttDiscovery) {
       for (final id in _labels.keys) {

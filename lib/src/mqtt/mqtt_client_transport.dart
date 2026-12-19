@@ -22,6 +22,9 @@ class ClientMqttTransport implements MqttTransport {
   void Function(String? error)? onDisconnected;
 
   @override
+  void Function(String topic, String payload)? onMessage;
+
+  @override
   bool get isConnected =>
       _connected &&
       _client?.connectionStatus?.state == MqttConnectionState.connected;
@@ -65,6 +68,18 @@ class ClientMqttTransport implements MqttTransport {
       _connected = false;
       onDisconnected?.call(lastError);
     };
+    client.updates?.listen((List<MqttReceivedMessage<MqttMessage>> messages) {
+      for (final received in messages) {
+        final topic = received.topic;
+        final payload = received.payload;
+        if (payload is MqttPublishMessage) {
+          final body = MqttPublishPayload.bytesToStringAsString(
+            payload.payload.message,
+          );
+          onMessage?.call(topic, body);
+        }
+      }
+    });
 
     final user = options.username.isEmpty ? null : options.username;
     final pass = options.password.isEmpty ? null : options.password;
@@ -73,7 +88,8 @@ class ClientMqttTransport implements MqttTransport {
       if (status?.state == MqttConnectionState.connected) {
         _connected = true;
       } else {
-        final code = status?.returnCode?.name ?? status?.state.name ?? 'unknown';
+        final code =
+            status?.returnCode?.name ?? status?.state.name ?? 'unknown';
         lastError = 'Broker refused the connection ($code)';
         _connected = false;
       }
@@ -81,6 +97,16 @@ class ClientMqttTransport implements MqttTransport {
       lastError = _cleanError(error);
       _connected = false;
     }
+  }
+
+  @override
+  void subscribe(String topic) {
+    final client = _client;
+    if (client == null ||
+        client.connectionStatus?.state != MqttConnectionState.connected) {
+      return;
+    }
+    client.subscribe(topic, MqttQos.atLeastOnce);
   }
 
   @override

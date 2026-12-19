@@ -10,6 +10,8 @@ import '../theme.dart';
 import 'events_panel.dart';
 import 'settings_dialog.dart';
 import 'status_card.dart';
+import 'presence_house.dart';
+import '../presence/presence.dart';
 
 class DashboardPage extends StatefulWidget {
   const DashboardPage({super.key, this.controller});
@@ -32,11 +34,54 @@ class _DashboardPageState extends State<DashboardPage> {
     _ownsController = widget.controller == null;
     _controller =
         widget.controller ?? MonitorController(checks: createChecks());
+    _seedPresenceDemo();
     _controller.onAlert = _handleAlert;
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted) setState(() {});
     });
     unawaited(_bootstrap());
+  }
+
+  void _seedPresenceDemo() {
+    final now = DateTime.now();
+    final demoController = widget.controller?.presence;
+    if (demoController == null) return;
+    demoController.accept(
+      PresenceReading(
+        zoneId: 'living',
+        zoneName: 'Living Room',
+        state: PresenceState.clear,
+        confidence: 0.92,
+        checkedAt: now,
+      ),
+    );
+    demoController.accept(
+      PresenceReading(
+        zoneId: 'hallway',
+        zoneName: 'Hallway',
+        state: PresenceState.motion,
+        confidence: 0.84,
+        checkedAt: now,
+      ),
+    );
+    demoController.accept(
+      PresenceReading(
+        zoneId: 'bedroom',
+        zoneName: 'Bedroom',
+        state: PresenceState.clear,
+        confidence: 0.95,
+        checkedAt: now,
+      ),
+    );
+    demoController.accept(
+      PresenceReading(
+        zoneId: 'kitchen',
+        zoneName: 'Kitchen',
+        state: PresenceState.present,
+        confidence: 0.88,
+        checkedAt: now,
+      ),
+    );
   }
 
   Future<void> _bootstrap() async {
@@ -146,8 +191,10 @@ class _DashboardPageState extends State<DashboardPage> {
                 builder: (context, _) => LayoutBuilder(
                   builder: (context, constraints) {
                     final horizontal = constraints.maxWidth < 640 ? 16.0 : 28.0;
-                    final inner =
-                        (constraints.maxWidth - horizontal * 2).clamp(0.0, 1120.0);
+                    final inner = (constraints.maxWidth - horizontal * 2).clamp(
+                      0.0,
+                      1120.0,
+                    );
                     return SingleChildScrollView(
                       padding: EdgeInsets.fromLTRB(
                         horizontal,
@@ -172,6 +219,8 @@ class _DashboardPageState extends State<DashboardPage> {
                               _buildSectionTitle(),
                               const SizedBox(height: 12),
                               _buildGrid(inner),
+                              const SizedBox(height: 24),
+                              PresenceHouse(presence: _controller.presence),
                               const SizedBox(height: 24),
                               EventsPanel(
                                 events: _controller.events,
@@ -242,12 +291,12 @@ class _DashboardPageState extends State<DashboardPage> {
         StatePill(state: _controller.overall),
         const SizedBox(width: 4),
         IconButton(
-          tooltip: _controller.paused ? 'Resume monitoring' : 'Pause monitoring',
+          tooltip: _controller.paused
+              ? 'Resume monitoring'
+              : 'Pause monitoring',
           onPressed: _controller.togglePaused,
           icon: Icon(
-            _controller.paused
-                ? Icons.play_arrow_rounded
-                : Icons.pause_rounded,
+            _controller.paused ? Icons.play_arrow_rounded : Icons.pause_rounded,
           ),
           color: mutedText,
         ),
@@ -278,40 +327,45 @@ class _DashboardPageState extends State<DashboardPage> {
         children: [brand, const SizedBox(height: 12), controls],
       );
     }
-    return Row(children: [Expanded(child: brand), controls]);
+    return Row(
+      children: [
+        Expanded(child: brand),
+        controls,
+      ],
+    );
   }
 
   Widget _buildSummary(double width) {
     final state = _controller.overall;
     final (headline, strapline, icon) = switch (state) {
       CheckState.online => (
-          'All systems online',
-          'Every monitored device is responding.',
-          Icons.verified_user_rounded,
-        ),
+        'All systems online',
+        'Every monitored device is responding.',
+        Icons.verified_user_rounded,
+      ),
       CheckState.degraded => (
-          'Degraded connection',
-          'Connected, but something is not fully healthy.',
-          Icons.network_check_rounded,
-        ),
+        'Degraded connection',
+        'Connected, but something is not fully healthy.',
+        Icons.network_check_rounded,
+      ),
       CheckState.offline => (
-          'Attention required',
-          'A monitored device is offline.',
-          Icons.gpp_maybe_rounded,
-        ),
+        'Attention required',
+        'A monitored device is offline.',
+        Icons.gpp_maybe_rounded,
+      ),
       CheckState.unknown => (
-          'Waiting for first reading',
-          'Running the first scan now…',
-          Icons.hourglass_top_rounded,
-        ),
+        'Waiting for first reading',
+        'Running the first scan now…',
+        Icons.hourglass_top_rounded,
+      ),
     };
 
     final lastPoll = _controller.lastPollAt;
     final subline = lastPoll == null
         ? 'Running the first scan…'
         : 'Last scan ${relativeTime(lastPoll)} · every '
-            '${_controller.settings.intervalSeconds}s'
-            '${_controller.paused ? ' · paused' : ''}';
+              '${_controller.settings.intervalSeconds}s'
+              '${_controller.paused ? ' · paused' : ''}';
 
     final lead = Row(
       mainAxisSize: MainAxisSize.min,
@@ -391,11 +445,7 @@ class _DashboardPageState extends State<DashboardPage> {
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [
-            state.color.withValues(alpha: 0.16),
-            panelColor,
-            panelColor,
-          ],
+          colors: [state.color.withValues(alpha: 0.16), panelColor, panelColor],
         ),
         borderRadius: BorderRadius.circular(18),
         border: Border.all(color: state.color.withValues(alpha: 0.3)),
@@ -484,8 +534,8 @@ class _DashboardPageState extends State<DashboardPage> {
     final columns = width >= 980
         ? 3
         : width >= 620
-            ? 2
-            : 1;
+        ? 2
+        : 1;
     final cardWidth = (width - gap * (columns - 1)) / columns;
     return Wrap(
       spacing: gap,
