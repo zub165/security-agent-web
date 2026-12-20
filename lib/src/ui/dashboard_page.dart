@@ -12,6 +12,7 @@ import 'settings_dialog.dart';
 import 'status_card.dart';
 import 'presence_house.dart';
 import '../presence/presence.dart';
+import '../settings.dart' show appVersion;
 
 class DashboardPage extends StatefulWidget {
   const DashboardPage({super.key, this.controller});
@@ -566,7 +567,7 @@ class _DashboardPageState extends State<DashboardPage> {
           spacing: 16,
           runSpacing: 6,
           children: [
-            _foot('$platformLabel build · v1.0.0'),
+            _foot('$platformLabel build · v$appVersion'),
             _foot(
               'Alerts after ${_controller.settings.confirmations} matching '
               'reading${_controller.settings.confirmations == 1 ? '' : 's'}',

@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="upgrade-insecure-requests">
+  <meta name="theme-color" content="#0A0E14">
+  <meta name="description" content="Security Agent watches Wi-Fi and camera availability and alerts you only on confirmed outages.">
+  <title>Security Agent — Wi-Fi &amp; camera watch</title>
+  <link rel="icon" type="image/png" href="favicon.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="wrap">
+    <header class="nav">
+      <img src="favicon.png" alt="Security Agent">
+      <strong>Security Agent</strong>
+      <a href="#features">Features</a>
+      <a href="privacy.html">Privacy</a>
+      <a href="support.html">Support</a>
+    </header>
+
+    <div class="hero">
+      <span class="badge">Version 1.0.1</span>
+      <h1>Know the moment your Wi-Fi or camera drops.</h1>
+      <p>Security Agent polls your network and cameras, confirms every change before it alerts, and tells you
+        when things recover — on Android, iPhone, Mac and the web.</p>
+      <a class="btn primary" href="pay.html">Launch Web App</a>
+      <a class="btn" href="support.html">Support</a>
+      <a class="btn" href="privacy.html">Privacy</a>
+    </div>
+
+    <section>
+      <h2>What it does</h2>
+      <p>Security Agent is a small, local-first monitor for homes and offices. It checks Wi-Fi connectivity and
+        camera presence on a schedule you choose, ignores one-off glitches, and alerts you through the app, a
+        webhook, or Home Assistant over MQTT. Your readings stay on your device unless you configure an alert target.</p>
+    </section>
+
+    <section id="features">
+      <h2>Features</h2>
+      <div class="grid">
+        <div class="card"><div class="icon">📶</div><h3>Wi-Fi health <span class="badge">Popular</span></h3>
+          <p>Connected, degraded (no internet) or offline, with the network name where the platform allows it.</p></div>
+        <div class="card"><div class="icon">🎥</div><h3>Camera presence</h3>
+          <p>Detects built-in and attached cameras and reports when one disappears.</p></div>
+        <div class="card"><div class="icon">✅</div><h3>No false alarms</h3>
+          <p>Silent baseline, 1–10 matching readings before a change counts, and failed probes never count as outages.</p></div>
+        <div class="card"><div class="icon">🔔</div><h3>Alerts &amp; webhooks</h3>
+          <p>In-app banner, sound and haptics, plus Slack, Discord, generic JSON or Home Assistant webhooks.</p></div>
+        <div class="card"><div class="icon">🏠</div><h3>Home Assistant MQTT <span class="badge">New</span></h3>
+          <p>Publishes state and discovery sensors, and shows ESP32 Wi-Fi presence zones on a house map.</p></div>
+        <div class="card"><div class="icon">🌙</div><h3>Background monitoring</h3>
+          <p>Android foreground service and a macOS launch agent keep watching while the app is closed.</p></div>
+      </div>
+    </section>
+
+    <section>
+      <h2>How it works</h2>
+      <ol class="steps">
+        <li>Open Security Agent — the first reading becomes a silent baseline.</li>
+        <li>Pick a poll interval and how many matching readings confirm a change.</li>
+        <li>Optionally add a webhook URL or MQTT broker for remote alerts.</li>
+        <li>Get alerted on confirmed outages and recoveries, with a timeline of every event.</li>
+      </ol>
+    </section>
+
+    <section>
+      <h2>Platforms</h2>
+      <p><span class="badge">Android</span> <span class="badge">iOS</span> <span class="badge">macOS</span>
+        <span class="badge">Web</span></p>
+    </section>
+
+    <footer>
+      <a href="index.html">Home</a><a href="pay.html">Web app</a><a href="privacy.html">Privacy</a><a href="delete.html">Delete data</a><a href="support.html">Support</a>
+      <div>Developed by Innovators Generation · © 2026</div>
+    </footer>
+  </div>
+</body>
+</html>

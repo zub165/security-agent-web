@@ -1,4 +1,4 @@
-package com.securityagent.security_agent
+package com.innovatorsgeneration.securityagent
 
 import android.Manifest
 import android.content.Context
@@ -37,11 +37,21 @@ object SecurityProbes {
         val connectivity =
             context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
 
-        val capabilities = connectivity.getNetworkCapabilities(connectivity.activeNetwork)
+        // The active network can be cellular while Wi-Fi is still associated,
+        // so look up the Wi-Fi network itself before reading "validated".
+        val active = connectivity.getNetworkCapabilities(connectivity.activeNetwork)
+        val capabilities =
+            if (active?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true) {
+                active
+            } else {
+                @Suppress("DEPRECATION")
+                connectivity.allNetworks
+                    .mapNotNull { connectivity.getNetworkCapabilities(it) }
+                    .firstOrNull { it.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) }
+            }
         val validated =
             capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
-        val onWifiTransport =
-            capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+        val onWifiTransport = capabilities != null
 
         @Suppress("DEPRECATION")
         val info = wifi.connectionInfo

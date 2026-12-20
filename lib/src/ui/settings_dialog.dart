@@ -27,7 +27,7 @@ class SettingsDialog extends StatefulWidget {
 }
 
 class _SettingsDialogState extends State<SettingsDialog> {
-  late double _interval;
+  late int _intervalStep;
   late double _confirmations;
   late bool _alerts;
   late final TextEditingController _webhook;
@@ -43,13 +43,34 @@ class _SettingsDialogState extends State<SettingsDialog> {
   late final TextEditingController _mqttNode;
 
   bool _background = false;
+  bool _backgroundInitial = false;
   bool _backgroundKnown = false;
+
+  int get _interval => pollIntervalSteps[_intervalStep];
+
+  /// Index of the preset closest to [seconds].
+  static int _nearestStep(int seconds) {
+    var best = 0;
+    for (var i = 1; i < pollIntervalSteps.length; i++) {
+      if ((pollIntervalSteps[i] - seconds).abs() <
+          (pollIntervalSteps[best] - seconds).abs()) {
+        best = i;
+      }
+    }
+    return best;
+  }
+
+  static String _intervalLabel(int seconds) {
+    if (seconds < 60) return '$seconds seconds';
+    final minutes = seconds ~/ 60;
+    return minutes == 1 ? '1 minute' : '$minutes minutes';
+  }
 
   @override
   void initState() {
     super.initState();
     final initial = widget.initial;
-    _interval = initial.intervalSeconds.toDouble().clamp(2, 3600);
+    _intervalStep = _nearestStep(initial.intervalSeconds);
     _confirmations = initial.confirmations.toDouble().clamp(1, 10);
     _alerts = initial.alertsEnabled;
     _webhook = TextEditingController(text: initial.webhookUrl);
@@ -69,6 +90,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
         if (!mounted) return;
         setState(() {
           _background = running;
+          _backgroundInitial = running;
           _backgroundKnown = true;
         });
       });
@@ -95,7 +117,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
   void _save() {
     final port = int.tryParse(_mqttPort.text.trim());
     final settings = MonitorSettings(
-      intervalSeconds: _interval.round(),
+      intervalSeconds: _interval,
       confirmations: _confirmations.round(),
       alertsEnabled: _alerts,
       webhookUrl: _webhook.text.trim(),
@@ -110,7 +132,9 @@ class _SettingsDialogState extends State<SettingsDialog> {
       mqttNodeId: _orDefault(_mqttNode.text, 'security_agent'),
     );
 
-    if (backgroundMonitoringSupported) {
+    // Until the running state is known the toggle is disabled, so saving
+    // must not stop a monitor that may already be running.
+    if (backgroundMonitoringSupported && _backgroundKnown) {
       if (_background) {
         unawaited(
           BackgroundMonitor.start(
@@ -120,7 +144,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
             webhookUrl: settings.webhookUrl,
           ),
         );
-      } else {
+      } else if (_backgroundInitial) {
         unawaited(BackgroundMonitor.stop());
       }
     }
@@ -150,14 +174,16 @@ class _SettingsDialogState extends State<SettingsDialog> {
               const _SectionLabel('POLLING'),
               _sliderHeader(
                 'Poll interval',
-                '${_interval.round()} seconds',
+                _intervalLabel(_interval),
               ),
               Slider(
-                value: _interval,
-                min: 2,
-                max: 3600,
-                divisions: 3598,
-                onChanged: (value) => setState(() => _interval = value),
+                value: _intervalStep.toDouble(),
+                min: 0,
+                max: (pollIntervalSteps.length - 1).toDouble(),
+                divisions: pollIntervalSteps.length - 1,
+                label: _intervalLabel(_interval),
+                onChanged: (value) =>
+                    setState(() => _intervalStep = value.round()),
               ),
               const _Helper('How often every check is polled.'),
               const SizedBox(height: 12),
@@ -321,6 +347,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
                   '<node>/availability (LWT).',
                 ),
               ],
+              if (backgroundMonitoringSupported) ...[
               const SizedBox(height: 18),
               _SectionLabel(backgroundMonitorSection),
               SwitchListTile(
@@ -338,6 +365,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
                   style: const TextStyle(fontSize: 12.5, color: mutedText),
                 ),
               ),
+              ],
             ],
           ),
         ),

@@ -5,6 +5,7 @@
 .pub/
 build/
 coverage/
+.flutter-plugins-dependencies
 
 # IDE
 .idea/
@@ -14,10 +15,22 @@ coverage/
 # macOS
 .DS_Store
 
-# Android local config
+# Android local config + release signing (back these up privately)
 android/local.properties
 android/.gradle/
 android/app/debug.keystore
+/android/key.properties
+/android/app/upload-keystore.jks
+
+# iOS
+ios/Pods/
+ios/Flutter/ephemeral/
+ios/Flutter/Generated.xcconfig
+ios/Flutter/flutter_export_environment.sh
+**/xcuserdata/
+
+# Store artifacts
+releases/
 
 # Generated
 flutter_*.png

@@ -1,4 +1,4 @@
-package com.securityagent.security_agent
+package com.innovatorsgeneration.securityagent
 
 import android.app.Notification
 import android.app.NotificationChannel

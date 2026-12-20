@@ -78,6 +78,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Monitoring settings'), findsOneWidget);
+    expect(find.text('60 minutes'), findsOneWidget); // 3600 s snaps to a preset
 
     await tester.enterText(
       find.byType(TextField),

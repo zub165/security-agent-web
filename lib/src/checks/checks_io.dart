@@ -2,7 +2,8 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show MethodChannel, PlatformException;
+import 'package:flutter/services.dart'
+    show MethodChannel, MissingPluginException, PlatformException;
 
 import 'check.dart';
 
@@ -14,16 +15,27 @@ String get platformLabel {
   if (Platform.isWindows) return 'Windows';
   if (Platform.isLinux) return 'Linux';
   if (Platform.isAndroid) return 'Android';
+  if (Platform.isIOS) return 'iOS';
   return Platform.operatingSystem;
 }
 
-String get platformNote => Platform.isAndroid
-    ? 'Android reports Wi-Fi state through the system service; SSID needs permission.'
-    : 'Reads Wi-Fi and camera state from this machine.';
+String get platformNote {
+  if (Platform.isAndroid) {
+    return 'Android reports Wi-Fi state through the system service; SSID needs permission.';
+  }
+  if (Platform.isIOS) {
+    return 'iOS reports Wi-Fi from the en0 interface; the network name is not '
+        'exposed without a special entitlement.';
+  }
+  return 'Reads Wi-Fi and camera state from this machine.';
+}
 
 List<SecurityCheck> createChecks() {
   if (Platform.isAndroid) {
     return <SecurityCheck>[AndroidWifiCheck(), AndroidCameraCheck()];
+  }
+  if (Platform.isIOS) {
+    return <SecurityCheck>[IosWifiCheck(), AndroidCameraCheck()];
   }
   if (Platform.isMacOS) {
     return <SecurityCheck>[_DarwinWifi(), _DarwinCamera()];
@@ -55,6 +67,20 @@ Future<_Cmd> _run(String exe, List<String> args, {int timeoutSeconds = 8}) async
     return const _Cmd(127, 'timed out');
   } on ProcessException catch (e) {
     return _Cmd(127, e.message);
+  }
+}
+
+/// Null when a TCP connection to a public resolver succeeds.
+Future<String?> _internetProblem() async {
+  try {
+    final socket = await Socket.connect('1.1.1.1', 53,
+        timeout: const Duration(milliseconds: 2500));
+    socket.destroy();
+    return null;
+  } on SocketException {
+    return 'no internet route';
+  } on TimeoutException {
+    return 'internet probe timed out';
   }
 }
 
@@ -236,19 +262,6 @@ class _DarwinWifi extends SecurityCheck {
     if (result.code != 0) return null;
     _profileAt = now;
     return _profile = result.out;
-  }
-
-  Future<String?> _internetProblem() async {
-    try {
-      final socket = await Socket.connect('1.1.1.1', 53,
-          timeout: const Duration(milliseconds: 2500));
-      socket.destroy();
-      return null;
-    } on SocketException {
-      return 'no internet route';
-    } on TimeoutException {
-      return 'internet probe timed out';
-    }
   }
 
   @override
@@ -649,6 +662,60 @@ class AndroidWifiCheck extends SecurityCheck {
   }
 }
 
+// ---------------------------------------------------------------------------
+// iOS (camera count comes from AppDelegate.swift over the same channel)
+// ---------------------------------------------------------------------------
+class IosWifiCheck extends SecurityCheck {
+  @override
+  String get id => 'wifi';
+  @override
+  String get label => 'Wi-Fi';
+  @override
+  IconData get icon => Icons.wifi_rounded;
+
+  @override
+  Future<CheckResult> run() async {
+    final now = DateTime.now();
+    List<NetworkInterface> interfaces;
+    try {
+      interfaces = await NetworkInterface.list(type: InternetAddressType.IPv4);
+    } on SocketException {
+      return CheckResult(
+        id: id,
+        label: label,
+        state: CheckState.unknown,
+        checkedAt: now,
+        detail: 'Network interfaces unavailable',
+      );
+    }
+    final wifi = interfaces.where((i) => i.name == 'en0').firstOrNull;
+    final address = wifi?.addresses
+        .where((a) => !a.isLinkLocal && !a.isLoopback)
+        .firstOrNull
+        ?.address;
+    if (address == null) {
+      return CheckResult(
+        id: id,
+        label: label,
+        state: CheckState.offline,
+        checkedAt: now,
+        detail: 'Not connected to a Wi-Fi network',
+      );
+    }
+    final problem = await _internetProblem();
+    return CheckResult(
+      id: id,
+      label: label,
+      state: problem == null ? CheckState.online : CheckState.degraded,
+      checkedAt: now,
+      detail: problem == null
+          ? 'Wi-Fi network · $address'
+          : 'Wi-Fi network · $address · $problem',
+    );
+  }
+}
+
+/// Native camera count (Android `CameraManager`, iOS `AVCaptureDevice`).
 class AndroidCameraCheck extends SecurityCheck {
   @override
   String get id => 'camera';
@@ -669,7 +736,15 @@ class AndroidCameraCheck extends SecurityCheck {
         label: label,
         state: CheckState.unknown,
         checkedAt: now,
-        detail: 'Android camera service unavailable',
+        detail: 'Camera service unavailable',
+      );
+    } on MissingPluginException {
+      return CheckResult(
+        id: id,
+        label: label,
+        state: CheckState.unknown,
+        checkedAt: now,
+        detail: 'Camera service unavailable',
       );
     }
     final count = (data?['count'] as num?)?.toInt() ?? 0;

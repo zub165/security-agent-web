@@ -21,8 +21,9 @@ List<SecurityCheck> createChecks() => <SecurityCheck>[
 external JSObject? get _connectionObject;
 
 extension type _Connection._(JSObject _) implements JSObject {
-  external String get type;
-  external String get effectiveType;
+  // Desktop Chrome leaves `type` undefined; Safari/Firefox lack both.
+  external String? get type;
+  external String? get effectiveType;
 }
 
 class WebNetworkCheck extends SecurityCheck {

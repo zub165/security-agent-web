@@ -1,0 +1,3 @@
+-keep class io.flutter.** { *; }
+-keep class com.innovatorsgeneration.securityagent.** { *; }
+-dontwarn io.flutter.embedding.**

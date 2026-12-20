@@ -1,10 +1,12 @@
-package com.securityagent.security_agent
+package com.innovatorsgeneration.securityagent
 
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Bundle
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -16,6 +18,13 @@ class MainActivity : FlutterActivity() {
     private var pendingWifiResult: MethodChannel.Result? = null
     private var pendingStartResult: MethodChannel.Result? = null
     private var pendingStartConfig: Map<String, Any?>? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        // FlutterActivity is not a ComponentActivity, so EdgeToEdge.enable()
+        // is unavailable; this is its equivalent for a plain Activity.
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        super.onCreate(savedInstanceState)
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)

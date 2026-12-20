@@ -1,12 +1,12 @@
 {
-    "name": "security_agent",
-    "short_name": "security_agent",
+    "name": "Security Agent",
+    "short_name": "Security Agent",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
-    "orientation": "portrait-primary",
+    "background_color": "#0A0E14",
+    "theme_color": "#0A0E14",
+    "description": "Wi-Fi and camera watch with confirmed outage alerts.",
+    "orientation": "any",
     "prefer_related_applications": false,
     "icons": [
         {

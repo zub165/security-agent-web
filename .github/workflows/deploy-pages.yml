@@ -31,7 +31,15 @@ jobs:
         run: flutter pub get
 
       - name: Build web
-        run: flutter build web --release --base-href /security-agent-web/
+        run: flutter build web --release --base-href /security-agent-web/app/
+
+      - name: Assemble site (legal pages + paywall at root, app under /app/)
+        run: |
+          mkdir -p _site
+          cp website/*.html website/*.css website/*.js _site/
+          cp web/favicon.png _site/favicon.png
+          cp -R build/web _site/app
+          touch _site/.nojekyll
 
       - name: Configure Pages
         uses: actions/configure-pages@v5
@@ -39,7 +47,7 @@ jobs:
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: build/web
+          path: _site
 
   deploy:
     environment:

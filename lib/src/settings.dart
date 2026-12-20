@@ -1,5 +1,11 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
+/// Kept in sync with `pubspec.yaml` by `scripts/build-release.sh`.
+const appVersion = '1.0.1';
+
+/// Selectable poll intervals in seconds (the settings slider snaps to these).
+const pollIntervalSteps = <int>[2, 5, 10, 15, 30, 60, 120, 300, 600, 1800, 3600];
+
 /// User-tunable monitor settings.
 class MonitorSettings {
   const MonitorSettings({
