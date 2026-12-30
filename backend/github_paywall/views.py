@@ -1,18 +1,22 @@
+import hmac
 import json
+import logging
 import os
 import re
 import secrets
 from datetime import timedelta
 
 from django.contrib.auth import authenticate, get_user_model
+from django.db.models import F
 from django.http import JsonResponse
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 
+from . import stripe_billing
 from .catalog import APPS, get_app
 from .mailer import notify_admin_request, send_unlock_email
-from .models import WebAccessRequest, WebSession, WebUnlockCode, hash_token
+from .models import StripeCheckout, WebAccessRequest, WebSession, WebUnlockCode, hash_token
 
 ADMIN_EMAIL = os.environ.get(
     'GITHUB_PAYWALL_ADMIN_EMAIL',
@@ -20,6 +24,9 @@ ADMIN_EMAIL = os.environ.get(
 ).strip().lower()
 _EMAIL_RE = re.compile(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
 SESSION_DAYS = 180
+STRIPE_MAX_CLAIMS = 5
+STRIPE_CLAIM_WINDOW = timedelta(hours=24)
+logger = logging.getLogger(__name__)
 
 
 def _cors(response):
@@ -27,6 +34,15 @@ def _cors(response):
     response['Access-Control-Allow-Methods'] = 'GET, POST, OPTIONS'
     response['Access-Control-Allow-Headers'] = 'Content-Type, Authorization'
     return response
+
+
+def _reply(data, status=200):
+    return _cors(JsonResponse(data, status=status))
+
+
+def _text(body, key):
+    value = body.get(key)
+    return value.strip() if isinstance(value, str) else ''
 
 
 def _json_body(request):
@@ -40,12 +56,13 @@ def _json_body(request):
 
 
 def _client_ip(request):
-    forwarded = (request.META.get('HTTP_X_FORWARDED_FOR') or '').split(',')[0].strip()
-    return forwarded or (request.META.get('REMOTE_ADDR') or '')[:64]
+    # nginx sets X-Real-IP; the first X-Forwarded-For entry is client-controlled.
+    ip = request.META.get('HTTP_X_REAL_IP') or request.META.get('REMOTE_ADDR') or ''
+    return ip.strip()[:64]
 
 
 def _require_app(body_or_get):
-    slug, app = get_app(body_or_get.get('app') or body_or_get.get('app_slug'))
+    slug, app = get_app(_text(body_or_get, 'app') or _text(body_or_get, 'app_slug'))
     if app is None:
         return None, None, _cors(JsonResponse({
             'error': 'unknown_app',
@@ -54,13 +71,14 @@ def _require_app(body_or_get):
     return slug, app, None
 
 
-def _issue_session(app_slug, email, is_admin=False):
+def _issue_session(app_slug, email, is_admin=False, unlock_code=None):
     raw = secrets.token_urlsafe(32)
     WebSession.objects.create(
         app_slug=app_slug,
         email=email,
         token_hash=hash_token(raw),
         is_admin=is_admin,
+        unlock_code=unlock_code,
         expires_at=timezone.now() + timedelta(days=SESSION_DAYS),
     )
     return raw
@@ -115,12 +133,17 @@ def health(request):
         'service': 'github-paywall',
         'port': 8004,
         'apps': sorted(APPS.keys()),
+        'stripe': bool(stripe_billing.secret_key()),
         'endpoints': {
             'admin_login': '/github-paywall/v1/admin/login/',
             'request_access': '/github-paywall/v1/web/request-access/',
             'verify_code': '/github-paywall/v1/web/verify-code/',
             'session': '/github-paywall/v1/web/session/',
             'issue_code': '/github-paywall/v1/admin/issue-code/',
+            'stripe_config': '/github-paywall/v1/stripe/config/',
+            'stripe_checkout': '/github-paywall/v1/stripe/checkout/',
+            'stripe_confirm': '/github-paywall/v1/stripe/confirm/',
+            'stripe_webhook': '/github-paywall/v1/stripe/webhook/',
         },
     }))
 
@@ -228,7 +251,7 @@ def verify_code(request):
             'message': 'Enter the same email the unlock code was sent to.',
         }, status=400))
 
-    row = WebUnlockCode.objects.filter(app_slug=slug, code__iexact=code).first()
+    row = WebUnlockCode.objects.filter(app_slug=slug, code__iexact=code, revoked=False).first()
     if row is None:
         return _cors(JsonResponse({
             'error': 'invalid_code',
@@ -247,7 +270,7 @@ def verify_code(request):
     else:
         row.save(update_fields=['redeem_count'])
 
-    token = _issue_session(slug, email, is_admin=False)
+    token = _issue_session(slug, email, is_admin=False, unlock_code=row)
     return _cors(JsonResponse({'ok': True, 'email': row.email, 'token': token, 'app': slug}))
 
 
@@ -342,3 +365,144 @@ def admin_issue_code(request):
         'message': f'Unlock code emailed to {email} for {app["name"]}.',
         'email': email,
     }))
+
+
+# -- Stripe -------------------------------------------------------------------
+@csrf_exempt
+@require_http_methods(['GET', 'OPTIONS'])
+def stripe_config(request):
+    if request.method == 'OPTIONS':
+        return _reply({})
+    slug, app, err = _require_app(request.GET)
+    if err:
+        return err
+    return _reply({
+        'ok': True,
+        'app': slug,
+        'enabled': bool(stripe_billing.secret_key()),
+        'amount': app['price'],
+        'amount_cents': stripe_billing.price_cents(app),
+        'currency': 'usd',
+    })
+
+
+@csrf_exempt
+@require_http_methods(['POST', 'OPTIONS'])
+def stripe_checkout(request):
+    """Start a Stripe Checkout. Price and return URLs come from the server."""
+    if request.method == 'OPTIONS':
+        return _reply({})
+    body = _json_body(request)
+    slug, app, err = _require_app(body)
+    if err:
+        return err
+    if not stripe_billing.secret_key():
+        return _reply({'error': 'stripe_unavailable', 'message': 'Card payment is not available right now.'}, 503)
+    email = _text(body, 'email').lower()
+    if email and (len(email) > 254 or not _EMAIL_RE.match(email)):
+        return _reply({'error': 'valid_email_required', 'message': 'Enter a valid email address.'}, 400)
+
+    ip = _client_ip(request)
+    since = timezone.now() - timedelta(hours=1)
+    if ip and StripeCheckout.objects.filter(ip_address=ip, created_at__gte=since).count() >= 15:
+        return _reply({'error': 'rate_limited', 'message': 'Too many checkout attempts. Try again later.'}, 429)
+
+    claim = secrets.token_urlsafe(32)
+    row = StripeCheckout.objects.create(
+        app_slug=slug,
+        email=email,
+        claim_hash=hash_token(claim),
+        amount_cents=stripe_billing.price_cents(app),
+        ip_address=ip,
+    )
+    try:
+        session = stripe_billing.create_session(row, app)
+    except stripe_billing.StripeError as exc:
+        logger.warning('github_paywall stripe checkout failed: %s', exc)
+        row.delete()
+        return _reply({'error': 'stripe_error', 'message': 'Could not start card payment. Try again.'}, 502)
+    row.session_id = session['id']
+    row.save(update_fields=['session_id'])
+    return _reply({
+        'ok': True,
+        'checkout_url': session['url'],
+        'session_id': row.session_id,
+        'claim': claim,
+    })
+
+
+@csrf_exempt
+@require_http_methods(['POST', 'OPTIONS'])
+def stripe_confirm(request):
+    """Verify payment with Stripe and unlock the browser that started checkout."""
+    if request.method == 'OPTIONS':
+        return _reply({})
+    body = _json_body(request)
+    slug, _app, err = _require_app(body)
+    if err:
+        return err
+    session_id = _text(body, 'session_id')
+    claim = _text(body, 'claim')
+    use_code = 'If you paid, use the unlock code emailed to you.'
+    row = StripeCheckout.objects.filter(app_slug=slug, session_id=session_id).first() if session_id else None
+    if row is None or not claim or not hmac.compare_digest(row.claim_hash, hash_token(claim)):
+        return _reply({
+            'error': 'checkout_not_found',
+            'message': f'This payment was started in another browser. {use_code}',
+        }, 403)
+
+    if row.status == 'pending' or (row.status == 'paid' and row.unlock_code and not row.unlock_code.emailed_at):
+        try:
+            row = stripe_billing.fulfill(row, stripe_billing.retrieve_session(session_id))
+        except stripe_billing.StripeError as exc:
+            logger.warning('github_paywall stripe confirm failed: %s', exc)
+            if row.status != 'paid':
+                return _reply({'error': 'stripe_error', 'message': 'Could not verify the payment. Try again.'}, 502)
+
+    if row.status == 'refunded':
+        return _reply({'error': 'refunded', 'message': 'This payment was refunded.'}, 403)
+    if row.status != 'paid':
+        return _reply({
+            'error': 'not_paid',
+            'message': 'Stripe has not confirmed this payment yet. You will get an unlock code by email once it clears.',
+        }, 402)
+
+    claimed = StripeCheckout.objects.filter(
+        id=row.id,
+        status='paid',
+        claim_count__lt=STRIPE_MAX_CLAIMS,
+        paid_at__gte=timezone.now() - STRIPE_CLAIM_WINDOW,
+    ).update(claim_count=F('claim_count') + 1)
+    if not claimed:
+        return _reply({'error': 'claim_expired', 'message': f'This checkout link has expired. {use_code}'}, 403)
+
+    token = _issue_session(slug, row.email, unlock_code=row.unlock_code)
+    return _reply({'ok': True, 'email': row.email, 'token': token, 'app': slug})
+
+
+@csrf_exempt
+@require_http_methods(['POST'])
+def stripe_webhook(request):
+    try:
+        event = stripe_billing.parse_event(request.body, request.META.get('HTTP_STRIPE_SIGNATURE', ''))
+    except stripe_billing.StripeError as exc:
+        return JsonResponse({'error': str(exc)}, status=400)
+
+    kind = event.get('type', '')
+    obj = (event.get('data') or {}).get('object') or {}
+    if kind in ('checkout.session.completed', 'checkout.session.async_payment_succeeded'):
+        row = stripe_billing.find_checkout(obj)
+        if row is not None:
+            if not row.session_id:
+                return JsonResponse({'error': 'checkout_not_ready'}, status=503)
+            try:
+                stripe_billing.fulfill(row, stripe_billing.retrieve_session(row.session_id))
+            except stripe_billing.StripeError as exc:
+                logger.warning('github_paywall stripe webhook failed: %s', exc)
+                if str(exc) != 'session_mismatch':
+                    return JsonResponse({'error': 'stripe_error'}, status=503)
+    elif kind == 'charge.refunded' and obj.get('refunded'):
+        meta = obj.get('metadata') or {}
+        checkout_id = meta.get('gpw_checkout', '') if meta.get('source') == stripe_billing.SOURCE else ''
+        stripe_billing.revoke(obj.get('payment_intent') or '', checkout_id)
+    return JsonResponse({'received': True})

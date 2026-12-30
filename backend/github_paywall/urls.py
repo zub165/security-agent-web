@@ -17,4 +17,12 @@ urlpatterns = [
     path('v1/web/verify-code', views.verify_code),
     path('v1/web/session/', views.session_status, name='github_paywall_session'),
     path('v1/web/session', views.session_status),
+    path('v1/stripe/config/', views.stripe_config, name='github_paywall_stripe_config'),
+    path('v1/stripe/config', views.stripe_config),
+    path('v1/stripe/checkout/', views.stripe_checkout, name='github_paywall_stripe_checkout'),
+    path('v1/stripe/checkout', views.stripe_checkout),
+    path('v1/stripe/confirm/', views.stripe_confirm, name='github_paywall_stripe_confirm'),
+    path('v1/stripe/confirm', views.stripe_confirm),
+    path('v1/stripe/webhook/', views.stripe_webhook, name='github_paywall_stripe_webhook'),
+    path('v1/stripe/webhook', views.stripe_webhook),
 ]

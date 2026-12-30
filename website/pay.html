@@ -7,8 +7,8 @@
   <meta name="theme-color" content="#0A0E14">
   <title>Unlock Security Agent Web</title>
   <link rel="icon" type="image/png" href="favicon.png">
-  <link rel="stylesheet" href="styles.css">
-  <script src="paypal-config.js"></script>
+  <link rel="stylesheet" href="styles.css?v=2">
+  <script src="paypal-config.js?v=2"></script>
 </head>
 <body>
   <div class="wrap">
@@ -24,14 +24,21 @@
         Nobody can open <code>/app/</code> without a verified unlock or admin sign-in.
         The Android and iOS apps are distributed through Google Play and the App Store.</p>
 
-      <h2>1. Pay with PayPal</h2>
-      <p><a id="paypal" class="btn primary" href="https://paypal.me/innovatorgeneration/4.99" target="_blank" rel="noopener">Pay with PayPal</a></p>
+      <div id="stripeNotice" class="notice" role="alert"></div>
+      <p id="stripeRetryRow" class="hidden"><button class="btn" id="stripeRetry" type="button">Check payment again</button></p>
 
-      <h2>2. Request your unlock code</h2>
-      <p>After paying, enter your email. Support confirms the PayPal payment, then emails a unique unlock code.
-        Codes are not listed on this website.</p>
+      <h2>1. Pay</h2>
       <label for="buyerEmail">Your email</label>
       <input id="buyerEmail" type="email" autocomplete="email" placeholder="you@example.com">
+      <div id="stripeBox" class="hidden">
+        <p><button class="btn primary" id="stripeBtn" type="button">Pay by card with Stripe</button></p>
+        <p>Card payments unlock the web app right away. We also email you an unlock code for your other devices.</p>
+      </div>
+      <p><a id="paypal" class="btn primary" href="https://paypal.me/innovatorgeneration/4.99" target="_blank" rel="noopener">Pay with PayPal</a></p>
+
+      <h2>2. Paid with PayPal? Request your unlock code</h2>
+      <p>After paying with PayPal, send a request. Support confirms the payment, then emails a unique unlock code
+        to the address above. Card payments skip this step.</p>
       <label for="paypalNote">PayPal note or transaction id (optional)</label>
       <input id="paypalNote" type="text" autocomplete="off" placeholder="PayPal receipt id">
       <p><button class="btn" id="requestBtn" type="button">I paid — request unlock code</button></p>
@@ -117,6 +124,86 @@
         }).catch(function () {});
       }
     } catch (e) {}
+
+    // -- Stripe card checkout --
+    var stripeNotice = document.getElementById('stripeNotice');
+    var stripeBtn = document.getElementById('stripeBtn');
+    var retryRow = document.getElementById('stripeRetryRow');
+    var claimKey = cfg.stripeClaimKey;
+    function stripeShow(kind, text) { stripeNotice.className = 'notice ' + kind; stripeNotice.textContent = text; }
+    function post(path, body) {
+      body.app = cfg.appSlug;
+      return api(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    }
+    api('/v1/stripe/config/?app=' + encodeURIComponent(cfg.appSlug), {}).then(function (result) {
+      if (result.res.ok && result.data.enabled) {
+        document.getElementById('stripeBox').classList.remove('hidden');
+        document.getElementById('paypal').classList.remove('primary');
+      }
+    }).catch(function () {});
+
+    stripeBtn.addEventListener('click', async function () {
+      if (buyerEmail.value && !buyerEmail.checkValidity()) { stripeShow('error', 'Enter a valid email address.'); return; }
+      stripeBtn.disabled = true;
+      stripeShow('ok', 'Opening secure Stripe checkout…');
+      try {
+        var result = await post('/v1/stripe/checkout/', { email: (buyerEmail.value || '').trim() });
+        if (!result.res.ok || !result.data.checkout_url) {
+          stripeShow('error', result.data.message || 'Could not start card payment. Try again.');
+          stripeBtn.disabled = false;
+          return;
+        }
+        try {
+          localStorage.setItem(claimKey, JSON.stringify({ id: result.data.session_id, claim: result.data.claim }));
+        } catch (e) {
+          stripeShow('error', 'This browser blocks local storage, so access cannot be saved. Allow site data and try again.');
+          stripeBtn.disabled = false;
+          return;
+        }
+        location.href = result.data.checkout_url;
+      } catch (e) {
+        stripeShow('error', 'Could not reach the paywall API. Check your connection.');
+        stripeBtn.disabled = false;
+      }
+    });
+    window.addEventListener('pageshow', function (event) {
+      if (event.persisted) { stripeBtn.disabled = false; stripeNotice.className = 'notice'; }
+    });
+
+    var params = new URLSearchParams(location.search);
+    var checkoutState = params.get('checkout');
+    var checkoutId = params.get('session_id') || '';
+    async function confirmCheckout() {
+      var saved = null;
+      try { saved = JSON.parse(localStorage.getItem(claimKey) || 'null'); } catch (e) {}
+      retryRow.classList.add('hidden');
+      if (!saved || saved.id !== checkoutId) {
+        stripeShow('error', 'This payment was started in another browser. If you paid, use the unlock code emailed to you.');
+        return;
+      }
+      stripeShow('ok', 'Confirming your payment…');
+      try {
+        var result = await post('/v1/stripe/confirm/', { session_id: checkoutId, claim: saved.claim });
+        if (result.res.ok && result.data.ok && result.data.token) {
+          if (!grant(result.data.token)) return;
+          try { localStorage.removeItem(claimKey); } catch (e) {}
+          stripeShow('ok', 'Payment confirmed. Opening the web app…');
+          location.replace(cfg.appPath);
+          return;
+        }
+        stripeShow('error', result.data.message || 'Could not verify the payment. Try again.');
+        if (result.res.status === 402 || result.res.status >= 500) retryRow.classList.remove('hidden');
+      } catch (e) {
+        stripeShow('error', 'Could not verify the payment. Check your connection and try again.');
+        retryRow.classList.remove('hidden');
+      }
+    }
+    document.getElementById('stripeRetry').addEventListener('click', confirmCheckout);
+    if (checkoutState === 'success' && checkoutId) confirmCheckout();
+    if (checkoutState === 'cancel') {
+      stripeShow('error', 'Checkout was cancelled. You have not been charged.');
+      history.replaceState(null, '', location.pathname);
+    }
 
     document.getElementById('requestBtn').addEventListener('click', async function () {
       var email = (buyerEmail.value || '').trim();

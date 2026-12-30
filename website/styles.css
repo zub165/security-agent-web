@@ -102,3 +102,4 @@ input[type=password] {
 .hidden { display: none; }
 footer { border-top: 1px solid var(--border); padding: 22px 0 40px; color: var(--muted); font-size: 14px; }
 footer a { margin-right: 14px; }
+.btn:disabled { opacity: .6; cursor: wait; }
