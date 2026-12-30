@@ -34,3 +34,7 @@ releases/
 
 # Generated
 flutter_*.png
+
+# Paywall API secrets
+backend/.env
+backend/**/__pycache__/

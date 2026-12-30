@@ -1,10 +1,12 @@
 window.SECURITY_AGENT_PAYWALL = {
   appName: 'Security Agent',
+  appSlug: 'security-agent',
   paypalMeUrl: 'https://paypal.me/innovatorgeneration',
   amount: '4.99',
   priceLabel: '$4.99 one-time',
-  unlockCodes: ['SA-DE0123-BFABCB'],
+  apiBase: 'https://api.mywaitime.com/github-paywall',
   storageKey: 'security_agent_web_paid_v1',
+  tokenKey: 'security_agent_web_token',
   appPath: '/security-agent-web/app/',
   contactEmail: 'zub165@yahoo.com',
 };

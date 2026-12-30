@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html>
+<html class="sa-locked">
 <head>
   <base href="$FLUTTER_BASE_HREF">
 
@@ -8,11 +8,34 @@
   <meta name="description" content="Security Agent — Wi-Fi and camera watch with confirmed outage alerts.">
   <meta name="theme-color" content="#0A0E14">
 
+  <style>
+    html, body { background: #0A0E14; }
+    html.sa-locked body { visibility: hidden; }
+  </style>
   <script>
   (function () {
-    var KEY = 'security_agent_web_paid_v1';
-    try { if (localStorage.getItem(KEY) === '1') return; } catch (e) {}
-    location.replace('/security-agent-web/pay.html');
+    var TOKEN_KEY = 'security_agent_web_token';
+    var APP = 'security-agent';
+    var API = 'https://api.mywaitime.com/github-paywall';
+    var PAY = '/security-agent-web/pay.html';
+    function lockOut() {
+      try {
+        localStorage.removeItem(TOKEN_KEY);
+        localStorage.removeItem('security_agent_web_paid_v1');
+      } catch (e) {}
+      location.replace(PAY);
+    }
+    var token = '';
+    try { token = localStorage.getItem(TOKEN_KEY) || ''; } catch (e) {}
+    if (!token) { lockOut(); return; }
+    fetch(API + '/v1/web/session/?app=' + encodeURIComponent(APP), {
+      headers: { 'Authorization': 'Bearer ' + token }
+    }).then(function (res) { return res.json().then(function (data) { return { ok: res.ok, data: data }; }); })
+      .then(function (result) {
+        if (!result.ok || !result.data || !result.data.ok) { lockOut(); return; }
+        document.documentElement.classList.remove('sa-locked');
+      })
+      .catch(lockOut);
   })();
   </script>
 
@@ -25,7 +48,6 @@
 
   <title>Security Agent</title>
   <link rel="manifest" href="manifest.json">
-  <style>html, body { background: #0A0E14; }</style>
 </head>
 <body>
   <script src="flutter_bootstrap.js" async></script>

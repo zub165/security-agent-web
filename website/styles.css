@@ -82,7 +82,9 @@ ol.steps li { margin: 8px 0; }
 .notice { border-radius: 12px; padding: 12px 14px; margin: 12px 0; display: none; }
 .notice.error { display: block; background: rgba(248, 113, 113, .12); border: 1px solid var(--bad); }
 .notice.ok { display: block; background: rgba(52, 211, 153, .12); border: 1px solid var(--ok); }
-input[type=text] {
+input[type=text],
+input[type=email],
+input[type=password] {
   width: 100%;
   padding: 12px;
   border-radius: 10px;
@@ -90,6 +92,13 @@ input[type=text] {
   background: var(--bg);
   color: var(--text);
   font-size: 15px;
+  margin: 6px 0 10px;
 }
+.admin-box {
+  margin-top: 28px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border);
+}
+.hidden { display: none; }
 footer { border-top: 1px solid var(--border); padding: 22px 0 40px; color: var(--muted); font-size: 14px; }
 footer a { margin-right: 14px; }

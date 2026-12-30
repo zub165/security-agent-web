@@ -38,6 +38,7 @@ jobs:
           mkdir -p _site
           cp website/*.html website/*.css website/*.js _site/
           cp web/favicon.png _site/favicon.png
+          cp website/email-logo.png _site/email-logo.png
           cp -R build/web _site/app
           touch _site/.nojekyll
 
