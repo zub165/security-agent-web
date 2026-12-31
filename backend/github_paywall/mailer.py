@@ -91,6 +91,8 @@ def send_unlock_email(app_slug, buyer_email, code):
         body=plain,
         from_email=_from_email(),
         to=[dest],
+        # The owner gets a hidden copy of every unlock email sent to a buyer.
+        bcc=[SUPPORT],
         reply_to=[SUPPORT],
     )
     msg.attach_alternative(html, 'text/html')

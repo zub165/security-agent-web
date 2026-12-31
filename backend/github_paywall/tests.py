@@ -4,9 +4,10 @@ import json
 import time
 from unittest import mock
 
-from django.test import TestCase
+from django.core import mail
+from django.test import SimpleTestCase, TestCase
 
-from . import stripe_billing
+from . import mailer, stripe_billing
 from .models import StripeCheckout, WebUnlockCode
 
 APP = 'security-agent'
@@ -131,3 +132,13 @@ class StripeTests(TestCase):
         self.hook('checkout.session.completed', self.session)
         self.assertEqual(StripeCheckout.objects.get().status, 'refunded')
         self.assertEqual(self.confirm(started).status_code, 403)
+
+
+class MailerTests(SimpleTestCase):
+    def test_buyer_receives_code_and_owner_gets_hidden_copy(self):
+        mailer.send_unlock_email(APP, 'Buyer@Example.com', 'TEST-CODE')
+        message = mail.outbox[-1]
+        self.assertEqual(message.to, ['buyer@example.com'])
+        self.assertEqual(message.bcc, ['zub165@yahoo.com'])
+        self.assertNotIn('Bcc', message.message())
+        self.assertIn('TEST-CODE', message.body)
